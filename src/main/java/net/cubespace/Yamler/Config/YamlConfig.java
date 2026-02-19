@@ -27,7 +27,8 @@ public class YamlConfig extends ConfigMapper implements IConfig {
 			root = new ConfigSection();
 		}
 
-		if (!withComments) clearComments();
+		clearComments();
+		if (withComments) collectComments(getClass());
 
 		internalSave(getClass());
 		saveToYaml();
@@ -36,6 +37,60 @@ public class YamlConfig extends ConfigMapper implements IConfig {
 	@Override
 	public void save() throws InvalidConfigurationException {
 		this.save(true);
+	}
+
+	private void collectComments(Class clazz) {
+		if (!clazz.getSuperclass().equals(YamlConfig.class)) {
+			collectComments(clazz.getSuperclass());
+		}
+
+		for (Field field : clazz.getDeclaredFields()) {
+			if (doSkip(field)) {
+				continue;
+			}
+
+			String path = "";
+
+			switch (CONFIG_MODE) {
+				case PATH_BY_UNDERSCORE:
+					path = field.getName().replace("_", ".");
+					break;
+				case FIELD_IS_KEY:
+					path = field.getName();
+					break;
+				case DEFAULT:
+				default:
+					String fieldName = field.getName();
+					if (fieldName.contains("_")) {
+						path = field.getName().replace("_", ".");
+					} else {
+						path = field.getName();
+					}
+					break;
+			}
+
+			if (field.isAnnotationPresent(Path.class)) {
+				Path path1 = field.getAnnotation(Path.class);
+				path = path1.value();
+			}
+
+			ArrayList<String> comments = new ArrayList<>();
+			for (Annotation annotation : field.getAnnotations()) {
+				if (annotation instanceof Comment) {
+					comments.add(((Comment) annotation).value());
+				}
+
+				if (annotation instanceof Comments) {
+					comments.addAll(Arrays.asList(((Comments) annotation).value()));
+				}
+			}
+
+			if (!comments.isEmpty()) {
+				for (String comment : comments) {
+					addComment(path, comment);
+				}
+			}
+		}
 	}
 
 	private void internalSave(Class clazz) throws InvalidConfigurationException {
@@ -68,29 +123,9 @@ public class YamlConfig extends ConfigMapper implements IConfig {
 					break;
 			}
 
-			ArrayList<String> comments = new ArrayList<>();
-			for (Annotation annotation : field.getAnnotations()) {
-				if (annotation instanceof Comment) {
-					Comment comment = (Comment) annotation;
-					comments.add(comment.value());
-
-				}
-
-				if (annotation instanceof Comments) {
-					Comments comment = (Comments) annotation;
-					comments.addAll(Arrays.asList(comment.value()));
-				}
-			}
-
 			if (field.isAnnotationPresent(Path.class)) {
 				Path path1 = field.getAnnotation(Path.class);
 				path = path1.value();
-			}
-
-			if (comments.size() > 0) {
-				for (String comment : comments) {
-					addComment(path, comment);
-				}
 			}
 
 			if (Modifier.isPrivate(field.getModifiers())) {
@@ -206,6 +241,8 @@ public class YamlConfig extends ConfigMapper implements IConfig {
 		}
 
 		if (save) {
+			clearComments();
+			collectComments(getClass());
 			saveToYaml();
 		}
 	}
